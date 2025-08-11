@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    <title>Translator</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; background-color: #f4f4f9; color: #333; }
+        .container { max-width: 800px; margin: 0 auto; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        h1, h2 { color: #444; }
+        input[type="file"] { margin-bottom: 20px; }
+        .loader { border: 8px solid #f3f3f3; border-top: 8px solid #3498db; border-radius: 50%; width: 60px; height: 60px; animation: spin 2s linear infinite; display: none; margin: 20px auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .results { margin-top: 30px; }
+        .segment { border-bottom: 1px solid #ddd; padding: 10px 0; }
+        .segment:last-child { border-bottom: none; }
+        .time { font-weight: bold; color: #007BFF; }
+        .original-text { margin: 5px 0; }
+        .translated-text { margin: 5px 0; font-style: italic; color: #28a745; }
+        .download-link { display: block; margin-top: 20px; text-align: center; padding: 10px; background-color: #28a745; color: white; text-decoration: none; border-radius: 5px; }
+        hr { margin: 40px 0; border: 0; border-top: 1px solid #ddd; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Video Translator (Korean <-> Portuguese)</h1>
+        <p>Upload a video file containing Korean or Brazilian Portuguese speech to get a translation.</p>
+        <form id="upload-form" action="/upload" method="post" enctype="multipart/form-data">
+            <input type="file" name="video" accept="video/*" required>
+            <button type="submit">Upload and Translate Video</button>
+        </form>
+
+        <div id="loader" class="loader"></div>
+
+        {% if results %}
+        <div class="results">
+            <h2>Translation Results</h2>
+            {% for segment in results %}
+            <div class="segment">
+                <p class="time">{{ segment.start }} --> {{ segment.end }}</p>
+                <p class="original-text"><b>({{ segment.lang }}) Original:</b> {{ segment.text }}</p>
+                <p class="translated-text"><b>Translated:</b> {{ segment.translation }}</p>
+            </div>
+            {% endfor %}
+            <a href="{{ url_for('download_srt', filename=srt_filename) }}" class="download-link">Download SRT Subtitles</a>
+        </div>
+        {% endif %}
+
+        <hr>
+
+        <h2>SRT Translator (Korean <-> Portuguese)</h2>
+        <p>Upload an SRT file to translate its content.</p>
+        <form id="srt-upload-form" action="/upload_srt" method="post" enctype="multipart/form-data">
+            <input type="file" name="srt" accept=".srt" required>
+            <button type="submit">Upload and Translate SRT</button>
+        </form>
+
+        <div id="srt-loader" class="loader"></div>
+
+        {% if translated_srt_filename %}
+        <div class="results">
+            <h2>SRT Translation Complete</h2>
+            <p>Your translated SRT file is ready for download.</p>
+            <a href="{{ url_for('download_srt', filename=translated_srt_filename) }}" class="download-link">Download Translated SRT</a>
+        </div>
+        {% endif %}
+
+    </div>
+
+    <script>
+        document.getElementById('upload-form').addEventListener('submit', function() {
+            document.getElementById('loader').style.display = 'block';
+        });
+        document.getElementById('srt-upload-form').addEventListener('submit', function() {
+            document.getElementById('srt-loader').style.display = 'block';
+        });
+    </script>
+</body>
+</html>
