@@ -21,6 +21,20 @@
         .translated-text { margin: 5px 0; font-style: italic; color: #28a745; }
         .download-link { display: block; margin-top: 20px; text-align: center; padding: 10px; background-color: #28a745; color: white; text-decoration: none; border-radius: 5px; }
         hr { margin: 40px 0; border: 0; border-top: 1px solid #ddd; }
+        
+        /* Real-time progress styles */
+        .progress-container { margin: 20px 0; display: none; }
+        .progress-bar { width: 100%; height: 20px; background-color: #f0f0f0; border-radius: 10px; overflow: hidden; margin: 10px 0; }
+        .progress-fill { height: 100%; background-color: #007BFF; transition: width 0.3s ease; }
+        .status-message { padding: 10px; background-color: #e7f3ff; border-radius: 5px; margin: 10px 0; }
+        .estimated-time { font-size: 14px; color: #666; margin: 10px 0; }
+        .live-translation { margin-top: 20px; }
+        .live-segment { background-color: #f8f9fa; border-left: 4px solid #007BFF; padding: 10px; margin: 10px 0; border-radius: 0 5px 5px 0; animation: fadeIn 0.5s ease-in; }
+        .live-segment.translating { background-color: #fff3cd; border-left-color: #ffc107; }
+        .live-segment.completed { background-color: #d4edda; border-left-color: #28a745; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .segment-counter { font-size: 12px; color: #888; margin-bottom: 5px; }
+        .translation-status { font-size: 12px; color: #007BFF; font-weight: bold; margin-bottom: 5px; }
     </style>
 </head>
 <body>
@@ -33,6 +47,29 @@
         </form>
 
         <div id="loader" class="loader"></div>
+        
+        <!-- Real-time progress section -->
+        <div id="progress-container" class="progress-container">
+            <div class="estimated-time" id="estimated-time"></div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="status-message" id="status-message">Initializing...</div>
+            
+            <!-- Live translation display -->
+            <div id="live-translation" class="live-translation">
+                <h3>실시간 번역 진행상황</h3>
+                <div id="live-segments"></div>
+                
+                <!-- Cancel button -->
+                <div id="cancel-section" style="margin-top: 20px; text-align: center; display: none;">
+                    <button id="cancel-btn" onclick="cancelProcessing()" style="padding: 10px 20px; background-color: #dc3545; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 14px;">
+                        ⏹️ 처리 중단
+                    </button>
+                    <p style="font-size: 12px; color: #666; margin-top: 5px;">처리를 중단하면 지금까지의 작업이 취소됩니다.</p>
+                </div>
+            </div>
+        </div>
 
         {% if results %}
         <div class="results">
@@ -53,29 +90,810 @@
         <h2>SRT Translator (Korean <-> Portuguese)</h2>
         <p>Upload an SRT file to translate its content.</p>
         <form id="srt-upload-form" action="/upload_srt" method="post" enctype="multipart/form-data">
-            <input type="file" name="srt" accept=".srt" required>
+            <input type="file" name="srt" accept=".srt" required id="srt-file-input">
             <button type="submit">Upload and Translate SRT</button>
         </form>
 
         <div id="srt-loader" class="loader"></div>
+        
+        <!-- Upload progress section -->
+        <div id="upload-progress-container" class="progress-container">
+            <div class="status-message" id="upload-status-message">파일 업로드 중...</div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="upload-progress-fill" style="width: 0%"></div>
+            </div>
+            <div id="upload-details" style="font-size: 12px; color: #666; margin-top: 5px;"></div>
+        </div>
+        
+        <!-- SRT Real-time progress section -->
+        <div id="srt-progress-container" class="progress-container">
+            <div class="progress-bar">
+                <div class="progress-fill" id="srt-progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="status-message" id="srt-status-message">연결 중...</div>
+            
+            <!-- Live SRT translation display -->
+            <div id="srt-live-translation" class="live-translation">
+                <h3>실시간 번역 진행상황</h3>
+                <div id="srt-live-segments"></div>
+                
+                <!-- Cancel button for SRT -->
+                <div id="srt-cancel-section" style="margin-top: 20px; text-align: center; display: none;">
+                    <button id="srt-cancel-btn" onclick="cancelProcessing()" style="padding: 10px 20px; background-color: #dc3545; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 14px;">
+                        ⏹️ 번역 중단
+                    </button>
+                    <p style="font-size: 12px; color: #666; margin-top: 5px;">번역을 중단하면 지금까지의 작업이 취소됩니다.</p>
+                </div>
+            </div>
+            
+            <!-- Download section (hidden initially) -->
+            <div id="srt-download-section" style="display: none; margin-top: 20px; padding: 20px; background-color: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;">
+                <h3 style="color: #155724;">🎉 번역 완료!</h3>
+                <p style="color: #155724;">모든 번역이 완료되었습니다.</p>
+                <a id="srt-download-link" href="#" class="download-link" style="background-color: #28a745;">📥 번역된 SRT 파일 다운로드</a>
+            </div>
+        </div>
 
-        {% if translated_srt_filename %}
+        {% if processing_complete and srt_results %}
         <div class="results">
-            <h2>SRT Translation Complete</h2>
-            <p>Your translated SRT file is ready for download.</p>
-            <a href="{{ url_for('download_srt', filename=translated_srt_filename) }}" class="download-link">Download Translated SRT</a>
+            <h2>🎉 SRT 번역 완료!</h2>
+            <p>번역이 성공적으로 완료되었습니다.</p>
+            
+            <div class="translation-results">
+                <h3>번역 결과:</h3>
+                {% for result in srt_results %}
+                <div class="segment">
+                    <p class="time">{{ result.start }} --> {{ result.end }}</p>
+                    <p class="original-text"><b>원문:</b> {{ result.original }}</p>
+                    <p class="translated-text"><b>번역:</b> {{ result.translated }}</p>
+                </div>
+                {% endfor %}
+            </div>
+            
+            {% if translated_srt_filename %}
+            <a href="{{ url_for('download_srt', filename=translated_srt_filename) }}" class="download-link">📥 번역된 SRT 파일 다운로드</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        
+        {% if processing_error %}
+        <div class="results" style="background-color: #ffe6e6; border: 1px solid #ff9999;">
+            <h2>❌ 오류 발생</h2>
+            <p>번역 중 오류가 발생했습니다:</p>
+            <p><strong>{{ error_message }}</strong></p>
+            <p>다시 시도해주세요.</p>
         </div>
         {% endif %}
 
     </div>
 
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script>
-        document.getElementById('upload-form').addEventListener('submit', function() {
-            document.getElementById('loader').style.display = 'block';
+        let socket;
+        let sessionId;
+        let totalSegments = 0;
+        let currentSegment = 0;
+        
+        // Form handlers
+        document.getElementById('upload-form').addEventListener('submit', function(e) {
+            e.preventDefault(); // Prevent default form submission
+            
+            const form = e.target;
+            const button = form.querySelector('button');
+            const fileInput = form.querySelector('input[type="file"]');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('파일을 선택해주세요.');
+                return;
+            }
+            
+            // Show progress
+            document.getElementById('progress-container').style.display = 'block';
+            button.disabled = true;
+            button.textContent = '업로드 및 처리 중...';
+            
+            // Upload file with progress tracking
+            uploadVideoWithProgress(file, form.action);
         });
-        document.getElementById('srt-upload-form').addEventListener('submit', function() {
-            document.getElementById('srt-loader').style.display = 'block';
+        
+        document.getElementById('srt-upload-form').addEventListener('submit', function(e) {
+            e.preventDefault(); // Prevent default form submission
+            
+            const form = e.target;
+            const button = form.querySelector('button');
+            const fileInput = document.getElementById('srt-file-input');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('파일을 선택해주세요.');
+                return;
+            }
+            
+            // Show upload progress
+            document.getElementById('upload-progress-container').style.display = 'block';
+            button.disabled = true;
+            button.textContent = '업로드 중...';
+            
+            // Show file info
+            const fileSizeMB = (file.size / (1024 * 1024)).toFixed(2);
+            document.getElementById('upload-details').textContent = 
+                `파일 크기: ${fileSizeMB}MB`;
+            
+            // Upload file with progress tracking
+            uploadSRTWithProgress(file, form.action);
         });
+        
+        function uploadVideoWithProgress(file, url) {
+            const formData = new FormData();
+            formData.append('video', file);
+            
+            const xhr = new XMLHttpRequest();
+            
+            // Track upload progress
+            xhr.upload.addEventListener('progress', function(e) {
+                if (e.lengthComputable) {
+                    const percentComplete = (e.loaded / e.total) * 100;
+                    document.getElementById('progress-fill').style.width = Math.min(percentComplete, 50) + '%'; // Cap at 50% for upload
+                    document.getElementById('status-message').textContent = 
+                        `파일 업로드 중... ${percentComplete.toFixed(1)}%`;
+                }
+            });
+            
+            // Handle upload completion
+            xhr.addEventListener('load', function() {
+                if (xhr.status === 200) {
+                    console.log('[VIDEO UPLOAD] Upload successful');
+                    document.getElementById('status-message').textContent = '업로드 완료! 처리 시작 중...';
+                    document.getElementById('progress-fill').style.width = '50%';
+                    
+                    // Parse response and extract session ID
+                    const responseText = xhr.responseText;
+                    const parser = new DOMParser();
+                    const doc = parser.parseFromString(responseText, 'text/html');
+                    
+                    const scripts = doc.querySelectorAll('script');
+                    let foundSessionId = null;
+                    
+                    for (let script of scripts) {
+                        const content = script.textContent;
+                        const sessionMatch = content.match(/sessionId\s*=\s*['"]([^'"]+)['"]/);
+                        if (sessionMatch) {
+                            foundSessionId = sessionMatch[1];
+                            break;
+                        }
+                    }
+                    
+                    if (foundSessionId) {
+                        sessionId = foundSessionId;
+                        console.log('[VIDEO UPLOAD] Found session ID:', sessionId);
+                        
+                        // Show live translation and start polling
+                        document.getElementById('live-translation').style.display = 'block';
+                        document.getElementById('cancel-section').style.display = 'block';
+                        startVideoLogPolling(sessionId);
+                    } else {
+                        console.error('[VIDEO UPLOAD] Could not find session ID in response');
+                        document.getElementById('status-message').textContent = '세션 ID를 찾을 수 없습니다.';
+                        document.getElementById('status-message').style.backgroundColor = '#ffe6e6';
+                        document.getElementById('status-message').style.color = '#d63031';
+                    }
+                } else {
+                    console.error('[VIDEO UPLOAD] Upload failed:', xhr.status);
+                    document.getElementById('status-message').textContent = '업로드 실패: ' + xhr.statusText;
+                    document.getElementById('status-message').style.backgroundColor = '#ffe6e6';
+                    document.getElementById('status-message').style.color = '#d63031';
+                }
+            });
+            
+            // Handle upload errors
+            xhr.addEventListener('error', function() {
+                console.error('[VIDEO UPLOAD] Upload error');
+                document.getElementById('status-message').textContent = '업로드 중 오류가 발생했습니다.';
+                document.getElementById('status-message').style.backgroundColor = '#ffe6e6';
+                document.getElementById('status-message').style.color = '#d63031';
+            });
+            
+            // Start upload
+            xhr.open('POST', url);
+            xhr.send(formData);
+        }
+        
+        function uploadSRTWithProgress(file, url) {
+            const formData = new FormData();
+            formData.append('srt', file);
+            
+            const xhr = new XMLHttpRequest();
+            
+            // Track upload progress
+            xhr.upload.addEventListener('progress', function(e) {
+                if (e.lengthComputable) {
+                    const percentComplete = (e.loaded / e.total) * 100;
+                    document.getElementById('upload-progress-fill').style.width = percentComplete + '%';
+                    document.getElementById('upload-status-message').textContent = 
+                        `파일 업로드 중... ${percentComplete.toFixed(1)}%`;
+                }
+            });
+            
+            // Handle upload completion
+            xhr.addEventListener('load', function() {
+                if (xhr.status === 200) {
+                    console.log('[UPLOAD] Upload successful');
+                    document.getElementById('upload-status-message').textContent = '업로드 완료! 번역 시작 중...';
+                    document.getElementById('upload-progress-fill').style.width = '100%';
+                    
+                    // Parse response and start WebSocket connection
+                    const responseText = xhr.responseText;
+                    const parser = new DOMParser();
+                    const doc = parser.parseFromString(responseText, 'text/html');
+                    
+                    // Extract session ID from response HTML (look for data attribute or hidden input)
+                    const scripts = doc.querySelectorAll('script');
+                    let foundSessionId = null;
+                    
+                    for (let script of scripts) {
+                        const content = script.textContent;
+                        // Look for sessionId assignment
+                        const sessionMatch = content.match(/sessionId\s*=\s*['"]([^'"]+)['"]/);
+                        if (sessionMatch) {
+                            foundSessionId = sessionMatch[1];
+                            break;
+                        }
+                    }
+                    
+                    if (foundSessionId) {
+                        sessionId = foundSessionId;
+                        console.log('[UPLOAD] Found session ID:', sessionId);
+                        
+                        // Hide upload progress, show translation progress
+                        setTimeout(() => {
+                            document.getElementById('upload-progress-container').style.display = 'none';
+                            document.getElementById('srt-progress-container').style.display = 'block';
+                            document.getElementById('srt-live-translation').style.display = 'block';
+                            document.getElementById('srt-cancel-section').style.display = 'block';
+                            startLogPolling(sessionId);
+                        }, 1000);
+                    } else {
+                        console.error('[UPLOAD] Could not find session ID in response');
+                        document.getElementById('upload-status-message').textContent = '세션 ID를 찾을 수 없습니다.';
+                        document.getElementById('upload-status-message').style.backgroundColor = '#ffe6e6';
+                        document.getElementById('upload-status-message').style.color = '#d63031';
+                    }
+                } else {
+                    console.error('[UPLOAD] Upload failed:', xhr.status);
+                    document.getElementById('upload-status-message').textContent = '업로드 실패: ' + xhr.statusText;
+                    document.getElementById('upload-status-message').style.backgroundColor = '#ffe6e6';
+                    document.getElementById('upload-status-message').style.color = '#d63031';
+                }
+            });
+            
+            // Handle upload errors
+            xhr.addEventListener('error', function() {
+                console.error('[UPLOAD] Upload error');
+                document.getElementById('upload-status-message').textContent = '업로드 중 오류가 발생했습니다.';
+                document.getElementById('upload-status-message').style.backgroundColor = '#ffe6e6';
+                document.getElementById('upload-status-message').style.color = '#d63031';
+            });
+            
+            // Start upload
+            xhr.open('POST', url);
+            xhr.send(formData);
+        }
+        
+        // Initialize WebSocket connection for real-time SRT processing
+        function initWebSocket() {
+            console.log('[WEBSOCKET] Initializing connection for session:', sessionId);
+            
+            socket = io();
+            
+            socket.on('connect', function() {
+                console.log('[WEBSOCKET] Connected to server');
+                document.getElementById('srt-status-message').textContent = '서버 연결됨, 세션 참여 중...';
+                
+                // Join session room
+                console.log('[WEBSOCKET] Joining session room:', sessionId);
+                socket.emit('join_session', {'session_id': sessionId});
+            });
+            
+            socket.on('joined_session', function(data) {
+                console.log('[WEBSOCKET] Successfully joined session:', data.session_id);
+                document.getElementById('srt-status-message').textContent = '번역 준비 완료, 번역 시작 대기 중...';
+            });
+            
+            socket.on('srt_status', function(data) {
+                console.log('[WEBSOCKET] SRT Status:', data);
+                totalSegments = data.total;
+                document.getElementById('srt-status-message').textContent = data.message;
+                
+                if (data.type === 'translating') {
+                    // Show "currently translating" segment
+                    showTranslatingSegment(data.current, data.total);
+                    
+                    // Update progress
+                    const progressPercent = data.progress || 0;
+                    document.getElementById('srt-progress-fill').style.width = progressPercent + '%';
+                }
+            });
+            
+            socket.on('srt_segment_complete', function(data) {
+                console.log('[WEBSOCKET] Segment complete:', data);
+                currentSegment = data.current;
+                
+                // Update progress bar
+                const progressPercent = data.progress;
+                document.getElementById('srt-progress-fill').style.width = progressPercent + '%';
+                document.getElementById('srt-status-message').textContent = 
+                    `번역 진행 중... (${data.current}/${data.total}) - ${progressPercent.toFixed(1)}%`;
+                
+                // Mark current translating segment as completed and add the result
+                completeSegmentTranslation(data.segment, data.current, data.total);
+            });
+            
+            socket.on('srt_complete', function(data) {
+                console.log('[WEBSOCKET] SRT Complete:', data);
+                document.getElementById('srt-progress-fill').style.width = '100%';
+                document.getElementById('srt-status-message').textContent = data.message;
+                
+                // Show download section
+                const downloadSection = document.getElementById('srt-download-section');
+                const downloadLink = document.getElementById('srt-download-link');
+                downloadLink.href = `/transcriptions/${data.filename}`;
+                downloadSection.style.display = 'block';
+                
+                // Hide loader
+                document.getElementById('srt-loader').style.display = 'none';
+                
+                // Scroll to download section
+                downloadSection.scrollIntoView({ behavior: 'smooth' });
+            });
+            
+            socket.on('srt_error', function(data) {
+                console.log('[WEBSOCKET] SRT Error:', data);
+                document.getElementById('srt-status-message').textContent = '오류 발생: ' + data.error;
+                document.getElementById('srt-status-message').style.backgroundColor = '#ffe6e6';
+                document.getElementById('srt-status-message').style.color = '#d63031';
+                document.getElementById('srt-loader').style.display = 'none';
+            });
+        }
+        
+        function showTranslatingSegment(current, total) {
+            const liveSegments = document.getElementById('srt-live-segments');
+            
+            // Remove any existing "translating" segment
+            const existingTranslating = liveSegments.querySelector('.live-segment.translating');
+            if (existingTranslating) {
+                existingTranslating.remove();
+            }
+            
+            // Add new "translating" segment
+            const segmentDiv = document.createElement('div');
+            segmentDiv.className = 'live-segment translating';
+            segmentDiv.id = `translating-${current}`;
+            segmentDiv.innerHTML = `
+                <div class="segment-counter">세그먼트 ${current}/${total}</div>
+                <div class="translation-status">🔄 번역 중...</div>
+                <div class="time">준비 중...</div>
+                <div class="original-text"><strong>원문:</strong> 로딩 중...</div>
+                <div class="translated-text"><strong>번역:</strong> 번역 중...</div>
+            `;
+            liveSegments.appendChild(segmentDiv);
+            
+            // Scroll to latest segment
+            segmentDiv.scrollIntoView({ 
+                behavior: 'smooth', 
+                block: 'end' 
+            });
+        }
+        
+        function completeSegmentTranslation(segment, current, total) {
+            const liveSegments = document.getElementById('srt-live-segments');
+            
+            // Find and update the translating segment
+            const translatingSegment = document.getElementById(`translating-${current}`);
+            if (translatingSegment) {
+                translatingSegment.className = 'live-segment completed';
+                translatingSegment.id = `completed-${current}`;
+                translatingSegment.innerHTML = `
+                    <div class="segment-counter">세그먼트 ${current}/${total}</div>
+                    <div class="translation-status">✅ 번역 완료</div>
+                    <div class="time">${segment.start} --> ${segment.end}</div>
+                    <div class="original-text"><strong>원문:</strong> ${segment.original}</div>
+                    <div class="translated-text"><strong>번역:</strong> ${segment.translated}</div>
+                `;
+                
+                // Scroll to completed segment
+                translatingSegment.scrollIntoView({ 
+                    behavior: 'smooth', 
+                    block: 'end' 
+                });
+            } else {
+                // Fallback: create new completed segment
+                const segmentDiv = document.createElement('div');
+                segmentDiv.className = 'live-segment completed';
+                segmentDiv.innerHTML = `
+                    <div class="segment-counter">세그먼트 ${current}/${total}</div>
+                    <div class="translation-status">✅ 번역 완료</div>
+                    <div class="time">${segment.start} --> ${segment.end}</div>
+                    <div class="original-text"><strong>원문:</strong> ${segment.original}</div>
+                    <div class="translated-text"><strong>번역:</strong> ${segment.translated}</div>
+                `;
+                liveSegments.appendChild(segmentDiv);
+                
+                segmentDiv.scrollIntoView({ 
+                    behavior: 'smooth', 
+                    block: 'end' 
+                });
+            }
+        }
+        
+        // Log polling for real-time display
+        function startLogPolling(sessionId) {
+            console.log('[LOG] Starting log polling for session:', sessionId);
+            
+            const logContainer = document.getElementById('srt-live-segments');
+            let lastLogCount = 0;
+            
+            const pollInterval = setInterval(function() {
+                fetch(`/logs/${sessionId}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        console.log('[LOG] Received logs:', data.logs.length, 'lines');
+                        
+                        // Display new logs
+                        if (data.logs.length > lastLogCount) {
+                            const newLogs = data.logs.slice(lastLogCount);
+                            newLogs.forEach(logLine => {
+                                const logDiv = document.createElement('div');
+                                logDiv.className = 'log-line';
+                                logDiv.style.cssText = 'padding: 5px; margin: 2px 0; background-color: #f8f9fa; border-left: 3px solid #007BFF; font-family: monospace; font-size: 14px;';
+                                logDiv.textContent = logLine;
+                                logContainer.appendChild(logDiv);
+                            });
+                            
+                            lastLogCount = data.logs.length;
+                            
+                            // Scroll to bottom
+                            logContainer.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                        }
+                        
+                        // Update status message
+                        const lastLog = data.logs[data.logs.length - 1] || '';
+                        
+                        if (data.completed || lastLog.includes('번역 완료!') || lastLog.includes('처리가 중단되었습니다') || lastLog.includes('번역이 중단되었습니다') || lastLog.includes('사용자가 처리를 중단했습니다')) {
+                            clearInterval(pollInterval);
+                            document.getElementById('srt-cancel-section').style.display = 'none';
+                            
+                            if (lastLog.includes('중단')) {
+                                document.getElementById('srt-status-message').textContent = '번역이 중단되었습니다.';
+                                document.getElementById('srt-status-message').style.backgroundColor = '#fff3cd';
+                                document.getElementById('srt-status-message').style.color = '#856404';
+                            } else {
+                                document.getElementById('srt-status-message').textContent = '번역 완료!';
+                                document.getElementById('srt-progress-fill').style.width = '100%';
+                                
+                                // Extract filename from last log line
+                                let filename = null;
+                                for (let logLine of data.logs.reverse()) {
+                                    if (logLine.includes('번역 완료! 파일:')) {
+                                        const match = logLine.match(/파일:\s*(.+)$/);
+                                        if (match) {
+                                            filename = match[1].trim();
+                                            break;
+                                        }
+                                    }
+                                }
+                                
+                                // Show download link
+                                if (filename) {
+                                    const downloadSection = document.getElementById('srt-download-section');
+                                    const downloadLink = document.getElementById('srt-download-link');
+                                    downloadLink.href = `/transcriptions/${filename}`;
+                                    downloadSection.style.display = 'block';
+                                    downloadSection.scrollIntoView({ behavior: 'smooth' });
+                                }
+                            }
+                        } else if (data.error) {
+                            clearInterval(pollInterval);
+                            document.getElementById('srt-cancel-section').style.display = 'none';
+                            document.getElementById('srt-status-message').textContent = '오류 발생!';
+                            document.getElementById('srt-status-message').style.backgroundColor = '#ffe6e6';
+                            document.getElementById('srt-status-message').style.color = '#d63031';
+                        } else {
+                            document.getElementById('srt-status-message').textContent = '번역 진행 중...';
+                        }
+                    })
+                    .catch(err => {
+                        console.error('[LOG] Error fetching logs:', err);
+                    });
+            }, 1000); // Poll every second
+        }
+        
+        // Simple status polling
+        function startSimplePolling(sessionId) {
+            console.log('[SIMPLE] Starting simple polling for session:', sessionId);
+            
+            const statusContainer = document.getElementById('srt-live-segments');
+            const progressBar = document.getElementById('srt-progress-fill');
+            const statusMessage = document.getElementById('srt-status-message');
+            
+            const pollInterval = setInterval(function() {
+                fetch(`/status/${sessionId}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        console.log('[SIMPLE] Status update:', data);
+                        
+                        // Update status message and progress
+                        statusMessage.textContent = data.message || '상태 불명';
+                        progressBar.style.width = (data.progress || 0) + '%';
+                        
+                        // Add status to display
+                        const statusDiv = document.createElement('div');
+                        statusDiv.className = 'log-line';
+                        statusDiv.style.cssText = 'padding: 8px; margin: 4px 0; background-color: #e7f3ff; border-left: 4px solid #007BFF; font-size: 14px; border-radius: 4px;';
+                        statusDiv.textContent = `[${(data.progress || 0).toFixed(1)}%] ${data.message}`;
+                        statusContainer.appendChild(statusDiv);
+                        
+                        // Scroll to bottom
+                        statusContainer.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                        
+                        // Check if completed
+                        if (data.completed) {
+                            clearInterval(pollInterval);
+                            
+                            // Show download link
+                            if (data.filename) {
+                                const downloadSection = document.getElementById('srt-download-section');
+                                const downloadLink = document.getElementById('srt-download-link');
+                                downloadLink.href = `/transcriptions/${data.filename}`;
+                                downloadSection.style.display = 'block';
+                                downloadSection.scrollIntoView({ behavior: 'smooth' });
+                            }
+                        }
+                    })
+                    .catch(err => {
+                        console.error('[SIMPLE] Error fetching status:', err);
+                    });
+            }, 1000); // Poll every second
+        }
+        
+        // Live result file display
+        function startLiveResultPolling(sessionId, filename) {
+            console.log('[LIVE] Starting live result polling for:', sessionId, filename);
+            
+            const resultContainer = document.getElementById('srt-live-segments');
+            const progressBar = document.getElementById('srt-progress-fill');
+            const statusMessage = document.getElementById('srt-status-message');
+            
+            const pollInterval = setInterval(function() {
+                // Poll both status and live result
+                Promise.all([
+                    fetch(`/status/${sessionId}`).then(r => r.json()),
+                    fetch(`/live_result/${sessionId}/${filename}`).then(r => r.json())
+                ]).then(([status, liveResult]) => {
+                    console.log('[LIVE] Status:', status.message);
+                    console.log('[LIVE] Result file exists:', liveResult.exists);
+                    
+                    // Update status
+                    statusMessage.textContent = status.message || '상태 불명';
+                    progressBar.style.width = (status.progress || 0) + '%';
+                    
+                    // Display live result file content
+                    resultContainer.innerHTML = ''; // Clear previous content
+                    const preElement = document.createElement('pre');
+                    preElement.style.cssText = 'font-family: monospace; font-size: 14px; background-color: #f8f9fa; padding: 15px; border-radius: 5px; white-space: pre-wrap; max-height: 400px; overflow-y: scroll;';
+                    preElement.textContent = liveResult.content || '로딩 중...';
+                    resultContainer.appendChild(preElement);
+                    
+                    // Auto scroll to bottom
+                    preElement.scrollTop = preElement.scrollHeight;
+                    
+                    // Check if completed
+                    if (status.completed) {
+                        clearInterval(pollInterval);
+                        
+                        // Show download link
+                        if (status.filename) {
+                            const downloadSection = document.getElementById('srt-download-section');
+                            const downloadLink = document.getElementById('srt-download-link');
+                            downloadLink.href = `/transcriptions/${status.filename}`;
+                            downloadSection.style.display = 'block';
+                            downloadSection.scrollIntoView({ behavior: 'smooth' });
+                        }
+                    }
+                }).catch(err => {
+                    console.error('[LIVE] Error:', err);
+                });
+            }, 1000); // Poll every second
+        }
+        
+        // Video log polling for real-time display
+        function startVideoLogPolling(sessionId) {
+            console.log('[VIDEO LOG] Starting video log polling for session:', sessionId);
+            
+            const logContainer = document.getElementById('live-segments');
+            const progressBar = document.getElementById('progress-fill');
+            const statusMessage = document.getElementById('status-message');
+            let lastLogCount = 0;
+            
+            const pollInterval = setInterval(function() {
+                fetch(`/logs/${sessionId}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        console.log('[VIDEO LOG] Received logs:', data.logs.length, 'lines');
+                        
+                        // Display new logs
+                        if (data.logs.length > lastLogCount) {
+                            const newLogs = data.logs.slice(lastLogCount);
+                            newLogs.forEach(logLine => {
+                                const logDiv = document.createElement('div');
+                                logDiv.className = 'log-line';
+                                logDiv.style.cssText = 'padding: 5px; margin: 2px 0; background-color: #f8f9fa; border-left: 3px solid #007BFF; font-family: monospace; font-size: 14px;';
+                                logDiv.textContent = logLine;
+                                logContainer.appendChild(logDiv);
+                            });
+                            
+                            lastLogCount = data.logs.length;
+                            
+                            // Scroll to bottom
+                            logContainer.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                        }
+                        
+                        // Update progress based on processing stage
+                        let progressPercent = 50; // Start at 50% after upload
+                        const lastLog = data.logs[data.logs.length - 1] || '';
+                        
+                        if (lastLog.includes('음성 추출')) {
+                            progressPercent = 60;
+                        } else if (lastLog.includes('모델 로드')) {
+                            progressPercent = 70;
+                        } else if (lastLog.includes('음성 인식 시작')) {
+                            progressPercent = 75;
+                        } else if (lastLog.includes('번역 시작')) {
+                            progressPercent = 80;
+                        } else if (lastLog.includes('자막 파일 생성')) {
+                            progressPercent = 95;
+                        } else if (lastLog.includes('처리 완료!')) {
+                            progressPercent = 100;
+                        }
+                        
+                        progressBar.style.width = progressPercent + '%';
+                        statusMessage.textContent = lastLog || '처리 중...';
+                        
+                        // Check if completed or cancelled
+                        if (data.completed || lastLog.includes('처리 완료!') || lastLog.includes('처리가 중단되었습니다') || lastLog.includes('번역이 중단되었습니다') || lastLog.includes('사용자가 처리를 중단했습니다')) {
+                            clearInterval(pollInterval);
+                            document.getElementById('cancel-section').style.display = 'none';
+                            
+                            if (lastLog.includes('중단')) {
+                                statusMessage.textContent = '처리가 중단되었습니다.';
+                                statusMessage.style.backgroundColor = '#fff3cd';
+                                statusMessage.style.color = '#856404';
+                            } else {
+                                statusMessage.textContent = '처리 완료!';
+                                progressBar.style.width = '100%';
+                                
+                                // Extract filename from last log line
+                                let filename = null;
+                                for (let logLine of data.logs.reverse()) {
+                                    if (logLine.includes('처리 완료! 파일:')) {
+                                        const match = logLine.match(/파일:\s*(.+)$/);
+                                        if (match) {
+                                            filename = match[1].trim();
+                                            break;
+                                        }
+                                    }
+                                }
+                                
+                                // Show download link
+                                if (filename) {
+                                    const downloadDiv = document.createElement('div');
+                                    downloadDiv.style.cssText = 'margin-top: 20px; padding: 20px; background-color: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;';
+                                    downloadDiv.innerHTML = `
+                                        <h3 style="color: #155724;">🎉 처리 완료!</h3>
+                                        <p style="color: #155724;">영상 번역이 완료되었습니다.</p>
+                                        <a href="/transcriptions/${filename}" style="display: block; margin-top: 10px; padding: 10px; background-color: #28a745; color: white; text-decoration: none; border-radius: 5px; text-align: center;">📥 SRT 자막 파일 다운로드</a>
+                                    `;
+                                    logContainer.appendChild(downloadDiv);
+                                    downloadDiv.scrollIntoView({ behavior: 'smooth' });
+                                }
+                            }
+                        } else if (data.error) {
+                            clearInterval(pollInterval);
+                            document.getElementById('cancel-section').style.display = 'none';
+                            statusMessage.textContent = '오류 발생!';
+                            statusMessage.style.backgroundColor = '#ffe6e6';
+                            statusMessage.style.color = '#d63031';
+                        }
+                    })
+                    .catch(err => {
+                        console.error('[VIDEO LOG] Error fetching logs:', err);
+                    });
+            }, 2000); // Poll every 2 seconds (video processing is slower)
+        }
+        
+        // Cancel processing function
+        function cancelProcessing() {
+            if (!sessionId) {
+                alert('세션 ID를 찾을 수 없습니다.');
+                return;
+            }
+            
+            const confirmCancel = confirm('정말로 처리를 중단하시겠습니까?\n지금까지의 작업이 취소됩니다.');
+            if (!confirmCancel) {
+                return;
+            }
+            
+            // Disable cancel button
+            const cancelBtn = document.getElementById('cancel-btn');
+            const srtCancelBtn = document.getElementById('srt-cancel-btn');
+            if (cancelBtn) {
+                cancelBtn.disabled = true;
+                cancelBtn.textContent = '중단 중...';
+            }
+            if (srtCancelBtn) {
+                srtCancelBtn.disabled = true;
+                srtCancelBtn.textContent = '중단 중...';
+            }
+            
+            fetch(`/cancel/${sessionId}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                }
+            })
+            .then(response => response.json())
+            .then(data => {
+                console.log('[CANCEL] Response:', data);
+                if (data.success) {
+                    console.log('[CANCEL] Cancellation requested successfully');
+                } else {
+                    alert('중단 요청 실패: ' + data.message);
+                    // Re-enable button if failed
+                    if (cancelBtn) {
+                        cancelBtn.disabled = false;
+                        cancelBtn.textContent = '⏹️ 처리 중단';
+                    }
+                    if (srtCancelBtn) {
+                        srtCancelBtn.disabled = false;
+                        srtCancelBtn.textContent = '⏹️ 번역 중단';
+                    }
+                }
+            })
+            .catch(err => {
+                console.error('[CANCEL] Error:', err);
+                alert('중단 요청 중 오류가 발생했습니다.');
+                // Re-enable button if failed
+                if (cancelBtn) {
+                    cancelBtn.disabled = false;
+                    cancelBtn.textContent = '⏹️ 처리 중단';
+                }
+                if (srtCancelBtn) {
+                    srtCancelBtn.disabled = false;
+                    srtCancelBtn.textContent = '⏹️ 번역 중단';
+                }
+            });
+        }
+        
+        // Initialize if we're in video processing mode
+        {% if session_id and processing_video_simple %}
+        sessionId = '{{ session_id }}';
+        document.getElementById('progress-container').style.display = 'block';
+        document.getElementById('live-translation').style.display = 'block';
+        document.getElementById('cancel-section').style.display = 'block';
+        document.getElementById('status-message').textContent = '처리 시작 중...';
+        startVideoLogPolling(sessionId);
+        {% endif %}
+        
+        // Initialize if we're in SRT processing mode
+        {% if session_id and processing_srt_simple %}
+        sessionId = '{{ session_id }}';
+        const filename = '{{ filename }}';
+        document.getElementById('srt-progress-container').style.display = 'block';
+        document.getElementById('srt-live-translation').style.display = 'block';
+        document.getElementById('srt-cancel-section').style.display = 'block';
+        document.getElementById('srt-status-message').textContent = '번역 시작 중...';
+        startLogPolling(sessionId);
+        {% endif %}
     </script>
 </body>
 </html>

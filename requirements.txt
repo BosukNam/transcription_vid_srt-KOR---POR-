@@ -1,4 +1,7 @@
 Flask
+Flask-SocketIO
+eventlet
 moviepy
 openai-whisper
 googletrans==4.0.0-rc1
+numpy<2.3
